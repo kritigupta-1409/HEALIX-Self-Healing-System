@@ -1,0 +1,10 @@
+﻿.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+data/*.db
+logs/
+central_server/device_registry.json
+client_agent/device_id.txt

@@ -1,0 +1,284 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HEALIX | Intelligent System Monitoring</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+    <div class="dashboard">
+
+        <!-- SIDEBAR -->
+        <aside class="sidebar">
+
+            <div class="logo">
+                <div class="logo-icon">S</div>
+                <div>
+                    <h2>HEALIX</h2>
+                    <span>Intelligent Monitoring</span>
+                </div>
+            </div>
+
+            <nav class="navigation">
+                <p class="nav-heading">MAIN MENU</p>
+
+                <a href="#" class="nav-link active">
+                    <span>◈</span> Overview
+                </a>
+
+                <a href="#systems" class="nav-link">
+                    <span>▣</span> Systems
+                </a>
+
+                <a href="#services" class="nav-link">
+                    <span>◉</span> Services
+                </a>
+
+                <a href="#alerts" class="nav-link">
+                    <span>⚠</span> Fault Alerts
+                </a>
+
+                <a href="#analytics" class="nav-link">
+                    <span>▥</span> Analytics
+                </a>
+
+                <p class="nav-heading">MANAGEMENT</p>
+
+                <a href="#" class="nav-link">
+                    <span>⚙</span> Settings
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="status-dot"></div>
+                <div>
+                    <strong>Core Engine</strong>
+                    <span>Monitoring active</span>
+                </div>
+            </div>
+
+        </aside>
+
+
+        <!-- MAIN CONTENT -->
+        <main class="main-content">
+
+            <!-- TOP BAR -->
+            <header class="topbar">
+
+                <div>
+                    <h1>Dashboard Overview</h1>
+                    <p>Monitor, analyze and manage your connected systems.</p>
+                </div>
+
+                <div class="topbar-right">
+                    <div class="live-status">
+                        <span class="status-dot"></span>
+                        System Online
+                    </div>
+
+                    <div class="profile">
+                        <div class="profile-avatar">A</div>
+                        <div>
+                            <strong>Administrator</strong>
+                            <span>System Admin</span>
+                        </div>
+                    </div>
+                </div>
+
+            </header>
+
+
+            <!-- OVERVIEW CARDS -->
+            <section class="overview-section">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>System Overview</h2>
+                        <p>Current infrastructure status</p>
+                    </div>
+                    <span class="update-label">Live Monitoring</span>
+                </div>
+
+                <div class="stats-grid">
+
+                    <div class="stat-card">
+                        <div class="stat-top">
+                            <span>Total Systems</span>
+                            <span class="stat-icon cyan">▣</span>
+                        </div>
+                        <h3 id="totalSystems">--</h3>
+                        <p>Registered devices</p>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-top">
+                            <span>Healthy Systems</span>
+                            <span class="stat-icon green">✓</span>
+                        </div>
+                        <h3 id="healthySystems">--</h3>
+                        <p>Operating normally</p>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-top">
+                            <span>Active Faults</span>
+                            <span class="stat-icon red">⚠</span>
+                        </div>
+                        <h3 id="activeFaults">--</h3>
+                        <p>Detected issues</p>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-top">
+                            <span>Services Monitored</span>
+                            <span class="stat-icon purple">◉</span>
+                        </div>
+                        <h3 id="totalServices">--</h3>
+                        <p>Tracked services</p>
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- SYSTEM MONITORING -->
+            <section class="content-section" id="systems">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>System Monitoring</h2>
+                        <p>Resource utilization across connected devices</p>
+                    </div>
+                </div>
+
+                <div class="table-card">
+
+                    <div class="table-header">
+                        <h3>Connected Systems</h3>
+                        <span class="table-caption">Device Health</span>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Device</th>
+                                    <th>CPU Usage</th>
+                                    <th>Memory Usage</th>
+                                    <th>Fault Status</th>
+                                    <th>Last Updated</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="systemsTableBody">
+                                <tr>
+                                    <td colspan="5" class="empty-state">
+                                        Waiting for system data...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- ANALYTICS -->
+            <section class="content-section" id="analytics">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Performance Analytics</h2>
+                        <p>Resource usage and system performance</p>
+                    </div>
+                </div>
+
+                <div class="analytics-grid">
+
+                    <div class="chart-card">
+                        <div class="card-heading">
+                            <h3>CPU Utilization</h3>
+                            <span>Performance</span>
+                        </div>
+                        <div class="chart-placeholder" id="cpuChart">
+                            <p>CPU performance chart will appear here</p>
+                        </div>
+                    </div>
+
+                    <div class="chart-card">
+                        <div class="card-heading">
+                            <h3>Memory Utilization</h3>
+                            <span>Performance</span>
+                        </div>
+                        <div class="chart-placeholder" id="memoryChart">
+                            <p>Memory performance chart will appear here</p>
+                        </div>
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- SERVICE MONITORING -->
+            <section class="content-section" id="services">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Service Monitoring</h2>
+                        <p>Health and availability of monitored services</p>
+                    </div>
+                </div>
+
+                <div class="services-grid" id="servicesContainer">
+                    <div class="service-card">
+                        <h3>Service Monitoring</h3>
+                        <p>Waiting for service observations...</p>
+                    </div>
+                </div>
+
+            </section>
+
+
+            <!-- FAULT ALERTS -->
+            <section class="content-section" id="alerts">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Fault Detection & Alerts</h2>
+                        <p>Issues identified by HEALIX agents</p>
+                    </div>
+                </div>
+
+                <div class="alerts-card" id="alertsContainer">
+                    <div class="empty-state">
+                        No fault information available yet.
+                    </div>
+                </div>
+
+            </section>
+
+
+            <!-- FOOTER -->
+            <footer class="footer">
+                <p>HEALIX © 2026 | Multi-Agent Intelligent Self-Healing System</p>
+                <span>Powered by AI-driven monitoring</span>
+            </footer>
+
+        </main>
+
+    </div>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+
+</body>
+</html>

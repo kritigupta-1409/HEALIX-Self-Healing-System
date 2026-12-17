@@ -1,0 +1,11 @@
+# Flask: web framework for building the SmartHeal application and its HTTP endpoints.
+Flask
+
+# requests: HTTP client for making outbound requests to other services or APIs.
+requests
+
+# psutil: Collects system resource and process metrics.
+psutil
+
+pandas
+scikit-learn

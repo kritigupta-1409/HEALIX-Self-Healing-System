@@ -9,6 +9,7 @@ const ML_WORKFLOW_REFRESH_INTERVAL = 30000;
 const ML_WORKFLOW_DISPLAY_LIMIT = 10;
 
 let selectedDeviceId = null;
+let currentSystems = [];
 let historyRecords = [];
 let lastHistoryFetch = 0;
 let historyRequestInProgress = false;
@@ -16,6 +17,7 @@ let selectedServiceKey = null;
 let mlWorkflowRecords = [];
 let lastMLWorkflowFetch = 0;
 let mlWorkflowRequestInProgress = false;
+let mlWorkflowRequestSequence = 0;
 
 // Safely display text received from the backend.
 function escapeHTML(value) {
@@ -392,7 +394,15 @@ function updateHistorySelector(systems) {
             historyRecords = [];
             lastHistoryFetch = 0;
 
+            selectedServiceKey = null;
+            mlWorkflowRecords = [];
+            lastMLWorkflowFetch = 0;
+            renderMLWorkflowHistory();
+
+            updateMLServiceSelector(currentSystems);
+
             await loadDeviceHistory(true);
+            await loadMLWorkflowHistory(true);
         });
     }
 
@@ -522,7 +532,7 @@ async function loadMLWorkflowHistory(forceRefresh = false) {
     if (
         !selectedDeviceId ||
         !selectedServiceKey ||
-        mlWorkflowRequestInProgress
+        (mlWorkflowRequestInProgress && !forceRefresh)
     ) return;
 
     const currentTime = Date.now();
@@ -534,12 +544,16 @@ async function loadMLWorkflowHistory(forceRefresh = false) {
         return;
     }
 
+    const requestedDeviceId = selectedDeviceId;
+    const requestedServiceKey = selectedServiceKey;
+    const requestSequence = ++mlWorkflowRequestSequence;
+
     mlWorkflowRequestInProgress = true;
 
     try {
         const url =
-            `${ML_WORKFLOW_API_URL}${encodeURIComponent(selectedDeviceId)}/` +
-            `${encodeURIComponent(selectedServiceKey)}`;
+            `${ML_WORKFLOW_API_URL}${encodeURIComponent(requestedDeviceId)}/` +
+            `${encodeURIComponent(requestedServiceKey)}`;
 
         const response = await fetch(url, {
             method: "GET",
@@ -554,6 +568,14 @@ async function loadMLWorkflowHistory(forceRefresh = false) {
 
         if (!Array.isArray(data.history)) {
             throw new Error("Unexpected ML workflow response format.");
+        }
+
+        if (
+            requestSequence !== mlWorkflowRequestSequence ||
+            requestedDeviceId !== selectedDeviceId ||
+            requestedServiceKey !== selectedServiceKey
+        ) {
+            return;
         }
 
         mlWorkflowRecords = data.history;
@@ -581,7 +603,9 @@ async function loadMLWorkflowHistory(forceRefresh = false) {
         }
 
     } finally {
-        mlWorkflowRequestInProgress = false;
+        if (requestSequence === mlWorkflowRequestSequence) {
+            mlWorkflowRequestInProgress = false;
+        }
     }
 }
 
@@ -878,6 +902,7 @@ async function loadDashboard() {
         }
 
         const systems = data.systems;
+        currentSystems = systems;
 
         updateOverview(systems);
         updateSystemsTable(systems);

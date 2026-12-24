@@ -24,6 +24,10 @@ class RecoveryPlanningAgent:
             "Check service availability.",
             "Propose a controlled service restart after review.",
         ],
+        "unhealthy": [
+            "Investigate the HTTP error and service logs.",
+            "Check service health before proposing recovery.",
+        ],
     }
 
     VALID_SEVERITIES = {
@@ -101,15 +105,15 @@ class RecoveryPlanningAgent:
 
         proposed_actions = list(self.FAULT_ACTIONS[fault_type])
         requires_human_approval = (
-            fault_type == "service_down"
+            fault_type in {"service_down", "unhealthy"}
             or severity in {"critical", "unknown"}
             or confidence < self.confidence_threshold
-        )
+)
 
-        if fault_type == "service_down":
+        if fault_type in {"service_down", "unhealthy"}:
             planning_reason = (
-                "A service-down diagnosis always requires human approval; "
-                "the actions are recommendations only."
+                "A service-down or unhealthy diagnosis always requires "
+                "human approval; the actions are recommendations only."
             )
         elif severity == "critical":
             planning_reason = (
@@ -139,14 +143,71 @@ class RecoveryPlanningAgent:
                 )
             )
 
+        if fault_type == "normal":
+            recovery_mode = "no_action"
+        elif requires_human_approval:
+            recovery_mode = "human_approval"
+        else:
+            recovery_mode = "autonomous_simulation"
+
         return {
             "fault_type": fault_type,
             "severity": severity,
             "proposed_actions": proposed_actions,
             "requires_human_approval": requires_human_approval,
+            "recovery_mode": recovery_mode,
             "planning_reason": planning_reason,
         }
+    def create_service_plan(self, diagnosis):
+        """Create a conservative plan from rule-based service health findings."""
+        if not isinstance(diagnosis, dict):
+            raise ValueError("Service diagnosis must be a dictionary.")
 
+        health_status = diagnosis.get("health_status")
+        severity = diagnosis.get("severity")
+        findings = diagnosis.get("findings")
+
+        if health_status not in {"healthy", "unhealthy", "unreachable"}:
+            raise ValueError("Invalid service health status.")
+
+        if not isinstance(findings, list):
+            raise ValueError("Service findings must be a list.")
+
+        if severity not in self.VALID_SEVERITIES:
+            raise ValueError("Invalid service severity.")
+
+        if health_status == "unreachable":
+            fault_type = "service_down"
+        elif health_status == "unhealthy":
+            fault_type = "unhealthy"
+        elif "high_latency" in findings:
+            fault_type = "high_latency"
+        else:
+            fault_type = "normal"
+
+        requires_human_approval = fault_type != "normal"
+
+        if fault_type == "normal":
+            recovery_mode = "no_action"
+            planning_reason = (
+                "The service is healthy; no recovery action is required."
+            )
+        else:
+            recovery_mode = "human_approval"
+            planning_reason = (
+                "This is a rule-based service health finding. "
+                "Human approval is required before considering any "
+                "recovery action."
+            )
+
+        return {
+            "fault_type": fault_type,
+            "severity": severity,
+            "proposed_actions": list(self.FAULT_ACTIONS[fault_type]),
+            "requires_human_approval": requires_human_approval,
+            "recovery_mode": recovery_mode,
+            "planning_reason": planning_reason,
+        }
 
 if __name__ == "__main__":
     # Example FDD results for each supported fault category.

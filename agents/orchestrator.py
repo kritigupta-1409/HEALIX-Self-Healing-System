@@ -5,7 +5,7 @@ from agents.fdd_agent import FaultDetectionAgent
 from agents.recovery_execution_agent import RecoveryExecutionAgent
 from agents.recovery_planning_agent import RecoveryPlanningAgent
 from agents.service_health_agent import ServiceHealthAgent
-
+from agents.coordination_agent import CoordinationAgent
 
 class SmartHealOrchestrator:
     """Pass metrics through SmartHeal's diagnosis, planning, and execution agents."""
@@ -17,7 +17,7 @@ class SmartHealOrchestrator:
         self.fdd_agent = FaultDetectionAgent()
         self.recovery_planning_agent = RecoveryPlanningAgent()
         self.recovery_execution_agent = RecoveryExecutionAgent()
-
+        self.coordination_agent = CoordinationAgent()
     def process_device_metrics(self, metrics):
         """Return a device-level diagnosis without starting recovery planning."""
         try:
@@ -29,8 +29,38 @@ class SmartHealOrchestrator:
             ) from error
 
     def process_service_observation(self, observation):
-        """Return service health findings without invoking recovery agents."""
-        return self.service_health_agent.diagnose(observation)
+        """Run service observations through diagnosis, planning, and execution."""
+        diagnosis = self.service_health_agent.diagnose(observation)
+
+        recovery_plan = self.recovery_planning_agent.create_service_plan(
+            diagnosis
+        )
+
+        execution_result = self.recovery_execution_agent.execute_plan(
+            recovery_plan
+        )
+
+        return {
+            **diagnosis,
+            "recovery_plan": recovery_plan,
+            "execution_result": execution_result,
+        }
+        def process_service_observation(self, observation):
+         """Run service observations through diagnosis, planning, and execution."""
+         diagnosis = self.service_health_agent.diagnose(observation)
+         recovery_plan = self.recovery_planning_agent.create_service_plan(
+            diagnosis
+        )
+
+        execution_result = self.recovery_execution_agent.execute_plan(
+            recovery_plan
+        )
+
+        return {
+            **diagnosis,
+            "recovery_plan": recovery_plan,
+            "execution_result": execution_result,
+        }
 
     def process_metrics(self, metrics):
         """Run metrics through all three agents and return their results."""
@@ -55,6 +85,9 @@ class SmartHealOrchestrator:
             "recovery_plan": recovery_plan,
             "execution_result": execution_result,
         }
+
+    def coordinate_service_results(self, service_results):
+        return self.coordination_agent.coordinate(service_results)
 
 
 if __name__ == "__main__":
@@ -232,3 +265,4 @@ if __name__ == "__main__":
         print("\nScenario: {}".format(scenario["name"]))
         workflow_output = orchestrator.process_metrics(scenario["metrics"])
         pprint(workflow_output)
+   

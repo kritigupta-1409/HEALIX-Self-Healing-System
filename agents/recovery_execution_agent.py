@@ -10,13 +10,15 @@ class RecoveryExecutionAgent:
         "high_memory",
         "high_latency",
         "service_down",
-    }
+        "unhealthy",
+}
 
     REQUIRED_FIELDS = (
         "fault_type",
         "severity",
         "proposed_actions",
         "requires_human_approval",
+        "recovery_mode",
         "planning_reason",
     )
 
@@ -47,7 +49,19 @@ class RecoveryExecutionAgent:
         severity = recovery_plan["severity"]
         if not isinstance(severity, str) or not severity.strip():
             raise ValueError("severity must be a non-empty string.")
+        recovery_mode = recovery_plan["recovery_mode"]
 
+        valid_recovery_modes = {
+            "no_action",
+            "autonomous_simulation",
+            "human_approval",
+        }
+
+        if (
+            not isinstance(recovery_mode, str)
+            or recovery_mode not in valid_recovery_modes
+        ):
+            raise ValueError("Invalid recovery_mode.")
         proposed_actions = recovery_plan["proposed_actions"]
         if (
             not isinstance(proposed_actions, list)
@@ -67,7 +81,45 @@ class RecoveryExecutionAgent:
             raise ValueError(
                 "requires_human_approval must be a Boolean value."
             )
+                # Critical and service-down faults must always require approval.
+        if (
+            fault_type in {"service_down", "unhealthy"}
+            or severity.lower() in {"critical", "unknown"}
+           ) and not requires_human_approval:
+            raise ValueError(
+                "This fault requires human approval."
+            )
 
+        # Recovery mode must agree with the approval decision.
+        if requires_human_approval and recovery_mode != "human_approval":
+            raise ValueError(
+                "Recovery mode must be human_approval."
+            )
+
+        if not requires_human_approval and recovery_mode == "human_approval":
+            raise ValueError(
+                "Approval flag and recovery mode do not match."
+            )
+                # Normal diagnoses must never trigger recovery.
+        if fault_type == "normal" and recovery_mode != "no_action":
+            raise ValueError(
+                "Normal diagnosis must use no_action mode."
+            )
+
+        # Non-normal faults must not use no_action mode.
+        if fault_type != "normal" and recovery_mode == "no_action":
+            raise ValueError(
+                "Fault diagnoses cannot use no_action mode."
+            )
+
+        # Autonomous simulation cannot require human approval.
+        if (
+            recovery_mode == "autonomous_simulation"
+            and requires_human_approval
+        ):
+            raise ValueError(
+                "Autonomous simulation cannot bypass human approval."
+            )
         planning_reason = recovery_plan["planning_reason"]
         if not isinstance(planning_reason, str) or not planning_reason.strip():
             raise ValueError("planning_reason must be a non-empty string.")
@@ -119,6 +171,7 @@ if __name__ == "__main__":
             "severity": "none",
             "proposed_actions": [],
             "requires_human_approval": False,
+            "recovery_mode": "no_action",
             "planning_reason": "No recovery is required for a normal diagnosis.",
         },
         {
@@ -129,6 +182,7 @@ if __name__ == "__main__":
                 "Consider a controlled service restart after review.",
             ],
             "requires_human_approval": False,
+            "recovery_mode": "autonomous_simulation",
             "planning_reason": "Confidence meets the configured threshold.",
         },
         {
@@ -139,6 +193,7 @@ if __name__ == "__main__":
                 "Consider safe memory reclamation after review.",
             ],
             "requires_human_approval": False,
+            "recovery_mode": "autonomous_simulation",
             "planning_reason": "Confidence meets the configured threshold.",
         },
         {
@@ -150,6 +205,7 @@ if __name__ == "__main__":
                 "Investigate response delays.",
             ],
             "requires_human_approval": False,
+            "recovery_mode": "autonomous_simulation",
             "planning_reason": "Confidence meets the configured threshold.",
         },
         {
@@ -160,6 +216,7 @@ if __name__ == "__main__":
                 "Propose a controlled service restart after review.",
             ],
             "requires_human_approval": True,
+            "recovery_mode": "human_approval",
             "planning_reason": "A service-down diagnosis requires approval.",
         },
     ]

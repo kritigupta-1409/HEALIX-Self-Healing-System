@@ -4,11 +4,18 @@ const HISTORY_API_URL = "/api/history/";
 const REFRESH_INTERVAL = 5000;
 const HISTORY_REFRESH_INTERVAL = 30000;
 const HISTORY_DISPLAY_LIMIT = 40;
+const ML_WORKFLOW_API_URL = "/api/ml-workflow/";
+const ML_WORKFLOW_REFRESH_INTERVAL = 30000;
+const ML_WORKFLOW_DISPLAY_LIMIT = 10;
 
 let selectedDeviceId = null;
 let historyRecords = [];
 let lastHistoryFetch = 0;
 let historyRequestInProgress = false;
+let selectedServiceKey = null;
+let mlWorkflowRecords = [];
+let lastMLWorkflowFetch = 0;
+let mlWorkflowRequestInProgress = false;
 
 // Safely display text received from the backend.
 function escapeHTML(value) {
@@ -150,7 +157,8 @@ function updateSystemsTable(systems) {
     }).join("");
 }
 
-// Display service monitoring cards.
+
+// Display service monitoring cards and recovery information.
 function updateServices(systems) {
     const container = document.getElementById("servicesContainer");
 
@@ -161,6 +169,8 @@ function updateServices(systems) {
 
         Object.values(services).forEach(service => {
             const diagnosis = service.diagnosis || {};
+            const plan = diagnosis.recovery_plan || {};
+            const execution = diagnosis.execution_result || {};
 
             const severity = diagnosis.severity || "unknown";
 
@@ -173,6 +183,16 @@ function updateServices(systems) {
             const responseTime = service.response_time_ms == null
                 ? "Unavailable"
                 : `${Number(service.response_time_ms).toFixed(1)} ms`;
+
+            const actions = Array.isArray(plan.proposed_actions)
+                ? plan.proposed_actions
+                : [];
+
+            const recoveryActions = actions.length
+                ? `<ul>${actions.map(action =>
+                    `<li>${escapeHTML(action)}</li>`
+                ).join("")}</ul>`
+                : "<p>No recovery actions proposed.</p>";
 
             serviceCards.push(`
                 <div class="service-card">
@@ -191,6 +211,42 @@ function updateServices(systems) {
                     <p>HTTP Status: ${escapeHTML(service.http_status ?? "N/A")}</p>
 
                     <p>Severity: ${escapeHTML(severity.toUpperCase())}</p>
+
+                    <hr>
+
+                    <h4>Recovery Planning</h4>
+
+                    <p>Recovery Mode:
+                        <strong>${escapeHTML(plan.recovery_mode || "Not available")}</strong>
+                    </p>
+
+                    <p>Human Approval Required:
+                        <strong>${plan.requires_human_approval ? "Yes" : "No"}</strong>
+                    </p>
+
+                    <p>${escapeHTML(plan.planning_reason || "No planning details available.")}</p>
+
+                    <h4>Proposed Recovery Actions</h4>
+
+                    ${recoveryActions}
+
+                    <hr>
+
+                    <h4>Execution Result</h4>
+
+                    <p>Status:
+                        <strong>${escapeHTML(execution.status || "Not available")}</strong>
+                    </p>
+
+                    <p>${escapeHTML(execution.message || "No execution details available.")}</p>
+
+                    <p>Verification:
+                        ${escapeHTML(execution.verification?.message || "Not available")}
+                    </p>
+
+                    <p>Simulation:
+                        <strong>${execution.verification?.simulated === true ? "Yes" : "Not confirmed"}</strong>
+                    </p>
                 </div>
             `);
         });
@@ -200,6 +256,7 @@ function updateServices(systems) {
         ? serviceCards.join("")
         : `<div class="service-card">No service observations available.</div>`;
 }
+
 
 // Display detected faults and alerts.
 function updateAlerts(systems) {
@@ -347,6 +404,187 @@ function updateHistorySelector(systems) {
 
     return previousDeviceId !== selectedDeviceId;
 }
+
+// Update the ML workflow service selector.
+function updateMLServiceSelector(systems) {
+    const select = document.getElementById("mlServiceSelect");
+
+    if (!select) return;
+
+    const currentSystem = systems.find(
+        system => system.device_id === selectedDeviceId
+    );
+
+    const services = currentSystem?.services || {};
+
+    const serviceEntries = Object.entries(services);
+
+    if (serviceEntries.length === 0) {
+        select.innerHTML = '<option value="">No services available</option>';
+        selectedServiceKey = null;
+        return;
+    }
+
+    if (!serviceEntries.some(([key]) => key === selectedServiceKey)) {
+        selectedServiceKey = serviceEntries[0][0];
+    }
+
+    select.innerHTML = serviceEntries.map(([key, service]) => `
+        <option value="${escapeHTML(key)}"
+            ${key === selectedServiceKey ? "selected" : ""}>
+            ${escapeHTML(service.service || key)}
+        </option>
+    `).join("");
+
+    select.onchange = async event => {
+        selectedServiceKey = event.target.value;
+        mlWorkflowRecords = [];
+        lastMLWorkflowFetch = 0;
+        await loadMLWorkflowHistory(true);
+    };
+}
+
+// Display ML workflow history.
+function renderMLWorkflowHistory() {
+    const container = document.getElementById("mlWorkflowContainer");
+
+    if (!container) return;
+
+    if (mlWorkflowRecords.length === 0) {
+        container.innerHTML = `
+            <p class="empty-state">
+                No ML workflow history available for this service.
+            </p>
+        `;
+        return;
+    }
+
+    const records = [...mlWorkflowRecords]
+        .reverse()
+        .slice(0, ML_WORKFLOW_DISPLAY_LIMIT);
+
+    container.innerHTML = records.map(record => {
+        const diagnosis = record.diagnosis || {};
+        const plan = record.recovery_plan || {};
+        const execution = record.execution_result || {};
+
+        const actions = Array.isArray(plan.proposed_actions)
+            ? plan.proposed_actions
+            : [];
+
+        return `
+            <div class="ml-workflow-actions">
+                <div class="card-heading">
+                    <h3>Observation #${escapeHTML(record.observation_id)}</h3>
+                    <span>${escapeHTML(formatTime(record.server_received_at))}</span>
+                </div>
+
+                <div class="ml-workflow-content">
+                    <div class="ml-workflow-item">
+                        <h4>ML Diagnosis</h4>
+                        <p>Fault: <strong>${escapeHTML(diagnosis.fault_type)}</strong></p>
+                        <p>Confidence: <strong>${escapeHTML(diagnosis.confidence_percent)}%</strong></p>
+                        <p>Severity: ${escapeHTML(diagnosis.severity)}</p>
+                    </div>
+
+                    <div class="ml-workflow-item">
+                        <h4>Recovery Planning</h4>
+                        <p>Approval required:
+                            <strong>${plan.requires_human_approval ? "Yes" : "No"}</strong>
+                        </p>
+                        <p>${escapeHTML(plan.planning_reason)}</p>
+                    </div>
+
+                    <div class="ml-workflow-item">
+                        <h4>Execution Result</h4>
+                        <p>Status: <strong>${escapeHTML(execution.status)}</strong></p>
+                        <p>${escapeHTML(execution.message)}</p>
+                        <p>${escapeHTML(execution.verification?.message)}</p>
+                    </div>
+                </div>
+
+                <div class="ml-workflow-item">
+                    <h4>Proposed Recovery Actions</h4>
+                    ${actions.length
+                        ? `<ul>${actions.map(action =>
+                            `<li>${escapeHTML(action)}</li>`
+                        ).join("")}</ul>`
+                        : "<p>No recovery actions proposed.</p>"
+                    }
+                </div>
+            </div>
+        `;
+    }).join("");
+}
+
+// Fetch ML workflow history for the selected device and service.
+async function loadMLWorkflowHistory(forceRefresh = false) {
+    if (
+        !selectedDeviceId ||
+        !selectedServiceKey ||
+        mlWorkflowRequestInProgress
+    ) return;
+
+    const currentTime = Date.now();
+
+    if (
+        !forceRefresh &&
+        currentTime - lastMLWorkflowFetch < ML_WORKFLOW_REFRESH_INTERVAL
+    ) {
+        return;
+    }
+
+    mlWorkflowRequestInProgress = true;
+
+    try {
+        const url =
+            `${ML_WORKFLOW_API_URL}${encodeURIComponent(selectedDeviceId)}/` +
+            `${encodeURIComponent(selectedServiceKey)}`;
+
+        const response = await fetch(url, {
+            method: "GET",
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error(`ML workflow API returned HTTP ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        if (!Array.isArray(data.history)) {
+            throw new Error("Unexpected ML workflow response format.");
+        }
+
+        mlWorkflowRecords = data.history;
+        lastMLWorkflowFetch = Date.now();
+
+        renderMLWorkflowHistory();
+
+        console.log(
+            "HEALIX ML workflow updated:",
+            data.total_records,
+            "records"
+        );
+
+    } catch (error) {
+        console.error("ML workflow loading failed:", error);
+
+        const container = document.getElementById("mlWorkflowContainer");
+
+        if (container) {
+            container.innerHTML = `
+                <p class="empty-state">
+                    Unable to load ML workflow history. Retrying...
+                </p>
+            `;
+        }
+
+    } finally {
+        mlWorkflowRequestInProgress = false;
+    }
+}
+
 
 // Generate a historical line chart using SVG.
 function createHistoryChart(records, metric, title) {
@@ -600,6 +838,7 @@ async function loadDeviceHistory(forceRefresh = false) {
 }
 
 // Update the analytics section.
+// Update the analytics section.
 async function updateCharts(systems) {
     const deviceChanged = updateHistorySelector(systems);
 
@@ -608,9 +847,16 @@ async function updateCharts(systems) {
     if (deviceChanged) {
         historyRecords = [];
         lastHistoryFetch = 0;
+
+        selectedServiceKey = null;
+        mlWorkflowRecords = [];
+        lastMLWorkflowFetch = 0;
     }
 
+    updateMLServiceSelector(systems);
+
     await loadDeviceHistory(deviceChanged);
+    await loadMLWorkflowHistory(deviceChanged);
 }
 
 // Fetch information from Flask.

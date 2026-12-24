@@ -687,3 +687,87 @@ td {
         flex-wrap: wrap;
     }
 }
+
+/* ML Workflow History */
+.ml-workflow-card {
+    margin-top: 24px;
+    padding: 22px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.ml-workflow-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 18px 0;
+    flex-wrap: wrap;
+}
+
+.ml-workflow-toolbar label {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.ml-workflow-card .history-select {
+    min-width: 200px;
+}
+
+.ml-workflow-content {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px;
+    margin-top: 18px;
+}
+
+.ml-workflow-item {
+    padding: 16px;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+}
+
+.ml-workflow-item h4 {
+    font-size: 12px;
+    margin-bottom: 10px;
+}
+
+.ml-workflow-item p {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+.ml-workflow-item strong {
+    color: var(--cyan);
+}
+
+.ml-workflow-actions {
+    margin-top: 18px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+}
+
+.ml-workflow-actions li {
+    color: var(--muted);
+    font-size: 12px;
+    margin: 8px 0 8px 18px;
+}
+
+.ml-workflow-status {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 5px 9px;
+    border-radius: 5px;
+    font-size: 11px;
+    background: #263449;
+}
+
+.ml-workflow-card .empty-state {
+    color: var(--muted);
+    font-size: 12px;
+    padding: 15px 0;
+}

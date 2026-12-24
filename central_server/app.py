@@ -10,6 +10,7 @@ from agents.orchestrator import SmartHealOrchestrator
 from central_server.database import (
     get_latest_systems,
     get_device_history,
+    get_ml_workflow_history,
     save_submission
 )
 from central_server.device_registry import authenticate_device
@@ -151,6 +152,15 @@ def process_service_with_orchestrator(observation):
         return get_orchestrator().process_service_observation(observation)
 
 
+def process_ml_workflow_with_orchestrator(metrics):
+    """Run FDD, recovery planning, and simulated execution."""
+    with orchestrator_lock:
+        return get_orchestrator().process_metrics(metrics)
+
+def coordinate_service_results_with_orchestrator(service_results):
+    """Prioritize service diagnoses using the Coordination Agent."""
+    with orchestrator_lock:
+        return get_orchestrator().coordinate_service_results(service_results)
 # Dashboard homepage
 @app.route("/", methods=["GET"])
 def dashboard():
@@ -255,32 +265,42 @@ def receive_metrics():
             "error": "Unexpected error while processing device diagnosis."
         }), 500
 
-    # Service-level diagnosis.
+    # Service-level diagnosis and ML recovery workflow.
     service_results = []
 
     for observation in valid_observations:
         try:
+            # Specialist service diagnosis.
             diagnosis = process_service_with_orchestrator(observation)
 
-        except ValueError as error:
-            return jsonify({
-                "error": "Unable to process service diagnosis: {}".format(
-                    error
-                ),
-                "service_key": observation["service_key"],
-            }), 422
+            # ML fault detection, recovery planning,
+            # and simulated execution.
+            ml_workflow = process_ml_workflow_with_orchestrator({
+                "cpu_usage_percent": cpu,
+                "memory_percent": memory,
+                "response_time_ms": observation["response_time_ms"],
+                "is_reachable": observation["is_reachable"],
+            })
 
         except FileNotFoundError as error:
             return jsonify({
-                "error": "The SmartHeal agents are unavailable: {}".format(
+                "error": "The SmartHeal model is unavailable: {}".format(
                     error
                 ),
                 "service_key": observation["service_key"],
             }), 503
 
+        except ValueError as error:
+            return jsonify({
+                "error": "Unable to process service workflow: {}".format(
+                    error
+                ),
+                "service_key": observation["service_key"],
+            }), 422
+
         except Exception:
             return jsonify({
-                "error": "Unexpected error while processing service diagnosis."
+                "error": "Unexpected error while processing service workflow."
             }), 500
 
         service_results.append({
@@ -292,9 +312,20 @@ def receive_metrics():
             "http_status": observation["http_status"],
             "detail": observation["detail"],
             "diagnosis": diagnosis,
+            "ml_workflow": ml_workflow,
             "server_received_at": received_at,
         })
-
+# Coordinate and prioritize all service diagnoses.
+       # Coordinate and prioritize all service diagnoses.
+    try:
+        service_coordination = coordinate_service_results_with_orchestrator(
+            service_results
+        )
+    except Exception:
+        app.logger.exception("Failed to coordinate service results")
+        return jsonify({
+            "error": "Unable to coordinate service results."
+        }), 500
     # Save metrics and diagnoses to SQLite.
     try:
         save_submission(
@@ -310,16 +341,17 @@ def receive_metrics():
         )
 
     except Exception:
+        app.logger.exception("Failed to persist metrics")
         return jsonify({
             "error": "Unable to persist metrics."
         }), 500
-
     return jsonify({
         "message": "Metrics received successfully",
         "device_id": authenticated_device_id,
         "server_received_at": received_at,
         "device_diagnosis": device_diagnosis,
         "service_results": service_results,
+        "service_coordination": service_coordination,
         "validation_errors": validation_errors,
     }), 200
 
@@ -362,6 +394,32 @@ def get_device_history_api(device_id):
         return jsonify({
             "error": "Unable to retrieve device history."
         }), 500
+    
+# Return ML diagnosis, recovery plan and execution history for one service.
+@app.route(
+    "/api/ml-workflow/<device_id>/<service_key>",
+    methods=["GET"]
+)
+def get_ml_workflow_history_api(device_id, service_key):
+    try:
+        history = get_ml_workflow_history(device_id, service_key)
+
+        return jsonify({
+            "device_id": device_id,
+            "service_key": service_key,
+            "total_records": len(history),
+            "history": history
+        }), 200
+
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+
+    except Exception:
+        app.logger.exception("Failed to retrieve ML workflow history")
+        return jsonify({
+            "error": "Unable to retrieve ML workflow history."
+        }), 500
+
 
 
 if __name__ == "__main__":

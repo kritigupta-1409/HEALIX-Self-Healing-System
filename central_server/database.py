@@ -262,7 +262,12 @@ def _validate_service_result(service_result, default_timestamp):
         raise ValueError("service diagnosis findings must be a list.")
     if not isinstance(diagnosis["alerts"], list):
         raise ValueError("service diagnosis alerts must be a list.")
-
+    recovery_plan = diagnosis.get("recovery_plan")
+    execution_result = diagnosis.get("execution_result")
+    if not isinstance(recovery_plan, dict):
+        raise ValueError("service recovery_plan must be a dictionary.")
+    if not isinstance(execution_result, dict):
+        raise ValueError("service execution_result must be a dictionary.")
     timestamp_value = service_result.get(
         "server_received_at",
         service_result.get("received_at", default_timestamp),
@@ -287,11 +292,120 @@ def _validate_service_result(service_result, default_timestamp):
             diagnosis["findings"],
             "service diagnosis findings",
         ),
+
         "alerts": _json_text(
             diagnosis["alerts"],
             "service diagnosis alerts",
         ),
+        "recovery_plan": _json_text(
+            recovery_plan,
+            "service recovery plan",
+        ),
+        "execution_result": _json_text(
+            execution_result,
+            "service execution result",
+),
+        "ml_workflow": (
+            _validate_ml_workflow(service_result["ml_workflow"])
+            if "ml_workflow" in service_result
+            else None
+        ),
     }
+def _validate_ml_workflow(ml_workflow):
+    """Validate and serialize the ML diagnosis, plan, and execution result."""
+    if not isinstance(ml_workflow, dict):
+        raise ValueError("ml_workflow must be a dictionary.")
+
+    required_fields = (
+        "diagnosis",
+        "recovery_plan",
+        "execution_result",
+    )
+
+    missing_fields = [
+        field for field in required_fields if field not in ml_workflow
+    ]
+
+    if missing_fields:
+        raise ValueError(
+            "ML workflow is missing fields: {}.".format(
+                ", ".join(missing_fields)
+            )
+        )
+
+    diagnosis = ml_workflow["diagnosis"]
+    recovery_plan = ml_workflow["recovery_plan"]
+    execution_result = ml_workflow["execution_result"]
+
+    if not all(
+        isinstance(item, dict)
+        for item in (diagnosis, recovery_plan, execution_result)
+    ):
+        raise ValueError("ML workflow components must be dictionaries.")
+
+    diagnosis_fields = ("fault_type", "confidence_percent", "severity")
+    plan_fields = (
+    "fault_type",
+    "severity",
+    "proposed_actions",
+    "requires_human_approval",
+    "recovery_mode",
+    "planning_reason",
+)
+    execution_fields = ("fault_type", "status", "verification")
+
+    for name, data, fields in (
+        ("diagnosis", diagnosis, diagnosis_fields),
+        ("recovery_plan", recovery_plan, plan_fields),
+        ("execution_result", execution_result, execution_fields),
+    ):
+        missing = [field for field in fields if field not in data]
+        if missing:
+            raise ValueError(
+                "ML {} is missing fields: {}.".format(
+                    name, ", ".join(missing)
+                )
+            )
+
+    if not isinstance(diagnosis["fault_type"], str):
+        raise ValueError("ML fault_type must be a string.")
+
+    confidence = diagnosis["confidence_percent"]
+    if (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not math.isfinite(confidence)
+        or not 0 <= confidence <= 100
+    ):
+        raise ValueError("ML confidence_percent must be between 0 and 100.")
+
+    if not isinstance(recovery_plan["proposed_actions"], list):
+        raise ValueError("proposed_actions must be a list.")
+
+    if not isinstance(recovery_plan["requires_human_approval"], bool):
+        raise ValueError("requires_human_approval must be a Boolean.")
+    valid_recovery_modes = {
+    "no_action",
+    "autonomous_simulation",
+    "human_approval",
+}
+    if recovery_plan["recovery_mode"] not in valid_recovery_modes:
+      raise ValueError("Invalid recovery_mode.")
+    if not isinstance(recovery_plan["planning_reason"], str):
+        raise ValueError("planning_reason must be a string.")
+
+    if not isinstance(execution_result["verification"], dict):
+        raise ValueError("execution verification must be a dictionary.")
+
+    return {
+        "diagnosis": _json_text(diagnosis, "ML diagnosis"),
+        "recovery_plan": _json_text(recovery_plan, "ML recovery plan"),
+               "execution_result": _json_text(
+            execution_result,
+            "ML execution result",
+        ),
+    }
+
 
 
 def initialize_database():
@@ -324,6 +438,27 @@ def initialize_database():
             explanation TEXT NOT NULL,
             FOREIGN KEY (metric_id)
                 REFERENCES device_metrics(metric_id)
+                ON DELETE CASCADE
+        )
+        """,
+        """
+CREATE TABLE IF NOT EXISTS service_recovery_results (
+    observation_id INTEGER PRIMARY KEY,
+    recovery_plan TEXT NOT NULL,
+    execution_result TEXT NOT NULL,
+    FOREIGN KEY (observation_id)
+        REFERENCES service_observations(observation_id)
+        ON DELETE CASCADE
+)
+""",
+                """
+        CREATE TABLE IF NOT EXISTS ml_workflow_results (
+            observation_id INTEGER PRIMARY KEY,
+            diagnosis TEXT NOT NULL,
+            recovery_plan TEXT NOT NULL,
+            execution_result TEXT NOT NULL,
+            FOREIGN KEY (observation_id)
+                REFERENCES service_observations(observation_id)
                 ON DELETE CASCADE
         )
         """,
@@ -550,7 +685,41 @@ def save_submission(device_metrics, device_diagnosis, service_results):
                     service_result["alerts"],
                 ),
             )
+            connection.execute(
+                """
+                INSERT INTO service_recovery_results (
+                observation_id,
+                recovery_plan,
+                execution_result
+            )
+            VALUES (?, ?, ?)
+            """,
+            (
+                observation_id,
+                service_result["recovery_plan"],
+                service_result["execution_result"],
+            ),
+            )
+            if service_result["ml_workflow"] is not None:
+                ml_workflow = service_result["ml_workflow"]
 
+                connection.execute(
+                    """
+                    INSERT INTO ml_workflow_results (
+                        observation_id,
+                        diagnosis,
+                        recovery_plan,
+                        execution_result
+                    )
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        observation_id,
+                        ml_workflow["diagnosis"],
+                        ml_workflow["recovery_plan"],
+                        ml_workflow["execution_result"],
+                    ),
+                )
     return {
         "metric_id": metric_id,
         "observation_ids": observation_ids,
@@ -575,6 +744,7 @@ def _device_diagnosis_from_row(row):
     }
 
 
+
 def _service_result_from_row(row):
     return {
         "service_key": row["service_key"],
@@ -597,12 +767,27 @@ def _service_result_from_row(row):
                 row["alerts"],
                 "service alerts",
             ),
+            "recovery_plan": (
+                _decode_json(
+                    row["recovery_plan"],
+                    "service recovery plan",
+                )
+                if row["recovery_plan"] is not None
+                else None
+            ),
+            "execution_result": (
+                _decode_json(
+                    row["execution_result"],
+                    "service execution result",
+                )
+                if row["execution_result"] is not None
+                else None
+            ),
             "response_time_ms": row["response_time_ms"],
             "http_status": row["http_status"],
         },
         "server_received_at": row["received_at"],
     }
-
 
 def get_latest_systems():
     """Return each device's latest metrics and latest result per service."""
@@ -668,10 +853,14 @@ def get_latest_systems():
                 diagnoses.health_status,
                 diagnoses.severity AS service_severity,
                 diagnoses.findings,
-                diagnoses.alerts
-            FROM service_observations AS observations
-            JOIN service_diagnoses AS diagnoses
-                ON diagnoses.observation_id = observations.observation_id
+                diagnoses.alerts,
+                recovery.recovery_plan,
+                recovery.execution_result
+                FROM service_observations AS observations
+                JOIN service_diagnoses AS diagnoses
+                   ON diagnoses.observation_id = observations.observation_id
+                LEFT JOIN service_recovery_results AS recovery
+                   ON recovery.observation_id = observations.observation_id
             ORDER BY
                 observations.device_id,
                 observations.service_key,
@@ -764,10 +953,14 @@ def get_service_history(device_id, service_key):
                 diagnoses.health_status,
                 diagnoses.severity AS service_severity,
                 diagnoses.findings,
-                diagnoses.alerts
-            FROM service_observations AS observations
-            JOIN service_diagnoses AS diagnoses
-                ON diagnoses.observation_id = observations.observation_id
+                diagnoses.alerts,
+                recovery.recovery_plan,
+                recovery.execution_result
+                FROM service_observations AS observations
+                JOIN service_diagnoses AS diagnoses
+                   ON diagnoses.observation_id = observations.observation_id
+                LEFT JOIN service_recovery_results AS recovery
+                   ON recovery.observation_id = observations.observation_id
             WHERE observations.device_id = ?
                 AND observations.service_key = ?
             ORDER BY
@@ -778,6 +971,56 @@ def get_service_history(device_id, service_key):
         ).fetchall()
 
     return [_service_result_from_row(row) for row in rows]
+
+def get_ml_workflow_history(device_id, service_key):
+    """Return saved ML workflow results for a device service."""
+    device_id = _require_non_empty_string(device_id, "device_id")
+    service_key = _require_non_empty_string(service_key, "service_key")
+    initialize_database()
+
+    with _connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT
+                observations.observation_id,
+                observations.device_id,
+                observations.service_key,
+                observations.service,
+                observations.received_at,
+                workflows.diagnosis,
+                workflows.recovery_plan,
+                workflows.execution_result
+            FROM ml_workflow_results AS workflows
+            JOIN service_observations AS observations
+                ON observations.observation_id = workflows.observation_id
+            WHERE observations.device_id = ?
+                AND observations.service_key = ?
+            ORDER BY
+                observations.received_at ASC,
+                observations.observation_id ASC
+            """,
+            (device_id, service_key),
+        ).fetchall()
+
+    return [
+        {
+            "observation_id": row["observation_id"],
+            "device_id": row["device_id"],
+            "service_key": row["service_key"],
+            "service": row["service"],
+            "server_received_at": row["received_at"],
+            "diagnosis": _decode_json(
+                row["diagnosis"], "ML diagnosis"
+            ),
+            "recovery_plan": _decode_json(
+                row["recovery_plan"], "ML recovery plan"
+            ),
+            "execution_result": _decode_json(
+                row["execution_result"], "ML execution result"
+            ),
+        }
+        for row in rows
+    ]
 
 
 if __name__ == "__main__":
